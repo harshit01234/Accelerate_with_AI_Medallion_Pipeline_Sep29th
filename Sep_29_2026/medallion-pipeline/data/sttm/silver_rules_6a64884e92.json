@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "column_names": {
+    "case": "lower_snake_case",
+    "remove_special_characters": true,
+    "collision_behavior": "error"
+  },
+  "strings": {
+    "trim_whitespace": true,
+    "missing_values": [
+      "",
+      "na",
+      "n/a",
+      "null",
+      "none"
+    ]
+  },
+  "dates": {
+    "column_suffixes": [
+      "date",
+      "_at",
+      "timestamp"
+    ],
+    "minimum_parse_ratio": 0.8,
+    "output_type": "datetime"
+  },
+  "numeric": {
+    "minimum_parse_ratio": 0.8,
+    "thousands_separator": ",",
+    "identifier_suffixes": [
+      "_id",
+      "_code",
+      "_zip",
+      "_postal_code"
+    ]
+  },
+  "canonical_values": {
+    "category": {
+      "apparel": "Apparel",
+      "beauty": "Beauty",
+      "elec.": "Electronics",
+      "electronic": "Electronics",
+      "electronics": "Electronics",
+      "home & kitchen": "Home & Kitchen",
+      "sport": "Sports",
+      "sports": "Sports"
+    },
+    "customer_segment": {
+      "bgt": "Budget",
+      "budget": "Budget",
+      "loyal": "Loyal",
+      "lyl": "Loyal",
+      "prem": "Premium",
+      "premium": "Premium",
+      "standard": "Standard",
+      "std": "Standard"
+    }
+  },
+  "deduplication": {
+    "key_candidates": [
+      "transaction_id"
+    ],
+    "keep": "first",
+    "fallback": "exact_rows"
+  },
+  "remove_fully_empty_rows": true
+}

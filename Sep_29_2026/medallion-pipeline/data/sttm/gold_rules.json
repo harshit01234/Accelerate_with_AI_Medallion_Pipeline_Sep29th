@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "grain": "user_selected_dimensions",
+  "default_group_by": ["category"],
+  "default_measures": ["total_amount", "quantity", "standard_price"],
+  "default_aggregation": "sum",
+  "supported_aggregations": ["sum", "mean", "min", "max", "count"],
+  "include_record_count": true,
+  "output_format": "parquet"
+}

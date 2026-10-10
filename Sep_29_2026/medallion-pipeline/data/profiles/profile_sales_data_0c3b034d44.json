@@ -1,0 +1,202 @@
+{
+  "file_name": "sales_data.csv",
+  "row_count": 186,
+  "column_count": 11,
+  "columns": {
+    "transaction_id": {
+      "dtype_pandas": "string",
+      "null_count": 8,
+      "null_pct": 4.3,
+      "unique_count": 166,
+      "sample_values": [
+        "TXN10046",
+        "TXN10078",
+        "RET10009",
+        "RET10004",
+        "TXN10077",
+        "TXN10038",
+        "TXN10040",
+        "TXN10124",
+        "TXN10113",
+        "TXN10068"
+      ]
+    },
+    "transaction_date": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 116,
+      "sample_values": [
+        "01/15/2024",
+        "2024-01-17",
+        "2024-03-03",
+        "2024-02-20",
+        "2024-01-05",
+        "2024-01-01",
+        "03/22/2024",
+        "2024-02-25",
+        "2024-03-30",
+        "2024-01-06"
+      ]
+    },
+    "store_id": {
+      "dtype_pandas": "string",
+      "null_count": 5,
+      "null_pct": 2.69,
+      "unique_count": 10,
+      "sample_values": [
+        "S09",
+        "S10",
+        "S07",
+        "S06",
+        "S08",
+        "S03",
+        "S05",
+        "S01",
+        "S04",
+        "S02"
+      ]
+    },
+    "product_id": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 20,
+      "sample_values": [
+        "P001",
+        "P014",
+        "P012",
+        "P016",
+        "P003",
+        "P017",
+        "P002",
+        "P006",
+        "P004",
+        "P010"
+      ]
+    },
+    "product_name": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 20,
+      "sample_values": [
+        "iPhone 15",
+        "TRX Resistance Bands",
+        "Nespresso Machine",
+        "CamelBak Water Bottle",
+        "AirPods Pro",
+        "CeraVe Moisturizer",
+        "Samsung Galaxy S24",
+        "Nike Air Max",
+        "Sony WH-1000XM5",
+        "KitchenAid Mixer"
+      ]
+    },
+    "category": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 21,
+      "sample_values": [
+        "Electronics",
+        "Sport",
+        "Home & Kitchen",
+        "Sports",
+        "Beauty",
+        "Elec.",
+        "Apparel",
+        "Electronic",
+        "HOME & KITCHEN",
+        "apparel"
+      ]
+    },
+    "quantity": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 11,
+      "sample_values": [
+        "7",
+        "-1",
+        "-2",
+        "3",
+        "5",
+        "4",
+        "8",
+        "6",
+        "2",
+        "1"
+      ]
+    },
+    "unit_price": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 172,
+      "sample_values": [
+        "1034.37",
+        "55.79",
+        "192.03",
+        "193.82",
+        "30.63",
+        "237.87",
+        "17.45",
+        "898.15",
+        "30.33",
+        "115.02"
+      ]
+    },
+    "total_amount": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 172,
+      "sample_values": [
+        "7240.59",
+        "390.53",
+        "-192.03",
+        "-387.64",
+        "91.89",
+        "1189.35",
+        "69.8",
+        "7185.2",
+        "181.98",
+        "920.16"
+      ]
+    },
+    "customer_segment": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 16,
+      "sample_values": [
+        "Loyal",
+        "Premium",
+        "Prem",
+        "Bgt",
+        "Standard",
+        "Std",
+        "Budget",
+        "Lyl",
+        "BUDGET",
+        "loyal"
+      ]
+    },
+    "payment_method": {
+      "dtype_pandas": "string",
+      "null_count": 0,
+      "null_pct": 0.0,
+      "unique_count": 4,
+      "sample_values": [
+        "Apple Pay",
+        "PayPal",
+        "Debit Card",
+        "Credit Card"
+      ]
+    }
+  },
+  "llm_summary": "The transaction_id column is an identifier with a 4.3\u202f% null rate, while transaction_date is a date field that mixes formats such as \u201c01/15/2024\u201d and \u201c2024\u201101\u201117\u201d. Store_id, product_id, product_name, category, customer_segment, and payment_method are all dimension fields, though customer_segment shows inconsistent labels like \u201cPrem\u201d and \u201cBgt\u201d that could skew segment analysis. Quantity, unit_price, and total_amount are numeric measures, but quantity and total_amount contain negative values that suggest returns or data entry errors. The high uniqueness of unit_price and total_amount (172 each) indicates a fine\u2011grained price record, yet the presence of negative totals flags a quality issue. For answering which categories and customer segments drive revenue, focus on the category and customer_segment dimensions against the total_amount measure, while cleaning the date format, nulls, and negative values to ensure accurate aggregation.",
+  "business_intent": "Which categories and customer segments drive the most revenue?",
+  "run_id": "0c3b034d44"
+}

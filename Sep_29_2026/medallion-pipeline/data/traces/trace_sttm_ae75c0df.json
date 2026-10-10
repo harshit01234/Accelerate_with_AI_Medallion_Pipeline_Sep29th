@@ -1,0 +1,16 @@
+{
+  "agent": "sttm",
+  "run_id": "ae75c0df52",
+  "started_at": "2026-10-07T12:21:19.003471+00:00",
+  "input": {
+    "file_name": "sales_data.csv",
+    "business_intent": "Which categories and customer segments drive the most revenue?"
+  },
+  "plan": "",
+  "tool_calls": [],
+  "reasoning_steps": [],
+  "output": {},
+  "duration_seconds": 4.745508909225464,
+  "status": "failed",
+  "error": "'NoneType' object has no attribute 'gold_aggregation'"
+}

@@ -1,0 +1,2 @@
+{"source_file": "products.csv", "timestamp": "2026-10-07T11:12:58.620353+00:00", "run_id": "478339dfc1", "agent": "bronze", "action": "stage_started"}
+{"error": "Groq supervisor failed. Check the configured key, model availability, and provider limits; see Traces for the phase status.", "timestamp": "2026-10-07T11:13:05.133945+00:00", "run_id": "478339dfc1", "agent": "bronze", "action": "stage_failed"}

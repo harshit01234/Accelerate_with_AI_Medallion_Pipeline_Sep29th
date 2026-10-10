@@ -1,0 +1,30 @@
+# AI agent frameworks
+langchain>=1.0,<2.0
+langgraph>=1.0,<2.0
+
+# Primary AI provider: Claude (Anthropic)
+langchain-anthropic>=1.0,<2.0
+anthropic>=0.75,<1.0
+
+# Alternative providers, included for flexibility
+langchain-groq>=1.0,<2.0
+langchain-google-genai>=4.0,<5.0
+langchain-openai>=1.0,<2.0
+google-generativeai>=0.8.5,<0.9
+groq>=0.30,<1.0
+
+# Web interface and data processing
+streamlit>=1.40,<2.0
+pandas>=2.2,<3.0
+pyarrow>=18.0,<24.0
+duckdb>=1.2,<2.0
+
+# AI memory, configuration, and validation
+chromadb>=1.0,<2.0
+python-dotenv>=1.0,<2.0
+pydantic>=2.10,<3.0
+
+# Testing and charts
+pytest>=8.0,<10.0
+matplotlib>=3.9,<4.0
+plotly>=6.0,<7.0

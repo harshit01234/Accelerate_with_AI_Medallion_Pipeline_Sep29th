@@ -1,0 +1,4 @@
+{"csv_path": "data\\landing\\sales_data.csv", "timestamp": "2026-10-07T12:21:14.945370+00:00", "run_id": "ae75c0df52", "agent": "data_profiler", "action": "started"}
+{"profile_path": "C:\\src\\Accelerate with AI\\Sep_29_2026\\medallion-pipeline\\data\\profiles\\profile_sales_data_ae75c0df52.json", "timestamp": "2026-10-07T12:21:18.999280+00:00", "run_id": "ae75c0df52", "agent": "data_profiler", "action": "completed"}
+{"timestamp": "2026-10-07T12:21:19.003493+00:00", "run_id": "ae75c0df52", "agent": "sttm", "action": "started"}
+{"error": "'NoneType' object has no attribute 'gold_aggregation'", "timestamp": "2026-10-07T12:21:23.733122+00:00", "run_id": "ae75c0df52", "agent": "sttm", "action": "failed"}
