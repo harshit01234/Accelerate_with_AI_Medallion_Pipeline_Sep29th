@@ -35,7 +35,18 @@ class PipelineTests(unittest.TestCase):
             bronze = root / "bronze"
             silver = root / "silver"
             gold = root / "gold"
-            for directory in (landing, bronze, silver, gold):
+            pending_root = root / "pending"
+            pending_bronze = pending_root / "bronze"
+            pending_silver = pending_root / "silver"
+            for directory in (
+                landing,
+                bronze,
+                silver,
+                gold,
+                pending_root,
+                pending_bronze,
+                pending_silver,
+            ):
                 directory.mkdir()
             source_path = landing / "orders.csv"
             source_path.write_text(
@@ -61,10 +72,14 @@ class PipelineTests(unittest.TestCase):
                 patch.object(pipeline, "BRONZE_DIR", bronze),
                 patch.object(pipeline, "SILVER_DIR", silver),
                 patch.object(pipeline, "GOLD_DIR", gold),
+                patch.object(pipeline, "PENDING_BRONZE_DIR", pending_bronze),
+                patch.object(pipeline, "PENDING_SILVER_DIR", pending_silver),
                 patch.object(pipeline, "AuditLogger", RecordingAuditLogger),
             ):
                 bronze_result = pipeline.create_bronze_stage(source_path)
                 bronze_state = bronze_result["state"]
+                self.assertEqual(len(list(bronze.glob("*.parquet"))), 0)
+                self.assertEqual(len(list(pending_bronze.glob("*.parquet"))), 1)
                 silver_result = pipeline.approve_bronze_and_create_silver(
                     bronze_state.run_id,
                     bronze_state.bronze_output_paths[0],
@@ -72,6 +87,22 @@ class PipelineTests(unittest.TestCase):
                     approved_by="tester",
                 )
                 silver_state = silver_result["state"]
+                self.assertEqual(len(list(bronze.glob("*.parquet"))), 1)
+                self.assertEqual(len(list(pending_bronze.glob("*.parquet"))), 0)
+                self.assertEqual(len(list(silver.glob("*.parquet"))), 0)
+                self.assertEqual(len(list(pending_silver.glob("*.parquet"))), 1)
+                with self.assertRaisesRegex(ValueError, "not present in Silver"):
+                    pipeline.approve_silver_and_create_gold(
+                        bronze_state.run_id,
+                        silver_state.silver_output_paths[0],
+                        source_path,
+                        group_by=["missing_column"],
+                        measures=["net_sales"],
+                        aggregation="sum",
+                        approved_by="tester",
+                    )
+                self.assertEqual(len(list(silver.glob("*.parquet"))), 0)
+                self.assertEqual(len(list(pending_silver.glob("*.parquet"))), 1)
                 gold_result = pipeline.approve_silver_and_create_gold(
                     bronze_state.run_id,
                     silver_state.silver_output_paths[0],
@@ -84,6 +115,8 @@ class PipelineTests(unittest.TestCase):
                     quarter=1,
                     approved_by="tester",
                 )
+                self.assertEqual(len(list(silver.glob("*.parquet"))), 1)
+                self.assertEqual(len(list(pending_silver.glob("*.parquet"))), 0)
 
             state = gold_result["state"]
             metrics = {
@@ -114,6 +147,9 @@ class PipelineTests(unittest.TestCase):
                     ("silver", "stage_started"),
                     ("silver", "stage_completed"),
                     ("silver", "approval_requested"),
+                    ("silver", "approval_granted"),
+                    ("gold", "stage_started"),
+                    ("gold", "stage_failed"),
                     ("silver", "approval_granted"),
                     ("gold", "stage_started"),
                     ("gold", "stage_completed"),

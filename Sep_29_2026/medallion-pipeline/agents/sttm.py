@@ -22,9 +22,9 @@ _SYSTEM_PROMPT = (
     "Bronze/Silver/Gold medallion pipeline. Given a data profile and a business question, "
     "produce a structured plan. "
     "canonical_values: only for columns whose values are genuinely messy (abbreviations, typos, "
-    "inconsistent casing); map each raw value to its clean form, keyed by lower_snake_case column name. "
-    "Clean forms must use Title Case, matching the most common correct spelling in the data "
-    "(e.g. 'Electronics', 'Premium'), and the map must cover every variant seen, including different casings. "
+    "inconsistent casing); use lower_snake_case column names and only raw values shown in the profile. "
+    "Return at most 10 mappings per column; do not enumerate casing-only duplicates or repeat keys. "
+    "Clean forms should use Title Case (e.g. 'Electronics', 'Premium'). "
     "dedup_key_candidates: lower_snake_case columns that uniquely identify a record. "
     "gold_group_by: categorical dimension columns relevant to the business question. "
     "gold_measures: numeric columns to aggregate. "
@@ -74,13 +74,36 @@ def run(
         ]
         structured_llm = get_llm(temperature=0.0).with_structured_output(STTMPlan)
         plan = None
-        for _ in range(MAX_PLAN_ATTEMPTS):
-            plan = structured_llm.invoke(messages)
-            if isinstance(plan, STTMPlan):
+        for attempt in range(MAX_PLAN_ATTEMPTS):
+            attempt_messages = messages
+            if attempt:
+                attempt_messages = [
+                    *messages,
+                    HumanMessage(content=(
+                        "Retry with a concise valid mapping. Use no more than 10 canonical "
+                        "value pairs per column, and return empty mappings when uncertain."
+                    )),
+                ]
+            try:
+                candidate = structured_llm.invoke(attempt_messages)
+            except Exception:
+                continue
+            if isinstance(candidate, STTMPlan):
+                plan = candidate
                 break
+
+        fallback_used = plan is None
         if not isinstance(plan, STTMPlan):
-            raise RuntimeError(
-                f"The model did not return a valid mapping plan after {MAX_PLAN_ATTEMPTS} attempts."
+            plan = STTMPlan(
+                canonical_values=base_silver.get("canonical_values", {}),
+                dedup_key_candidates=base_silver["deduplication"]["key_candidates"],
+                gold_group_by=base_gold["default_group_by"],
+                gold_measures=base_gold["default_measures"],
+                gold_aggregation=base_gold["default_aggregation"],
+                reasoning=(
+                    "The model did not return valid structured output; repository default "
+                    "rules were used."
+                ),
             )
 
         aggregation = plan.gold_aggregation if plan.gold_aggregation in SUPPORTED_AGGREGATIONS else "sum"
@@ -109,11 +132,11 @@ def run(
         audit.log(
             AGENT_NAME, "completed",
             silver_rules_path=str(silver_path), gold_rules_path=str(gold_path),
-            reasoning=plan.reasoning,
+            reasoning=plan.reasoning, fallback_used=fallback_used,
         )
         trace.set_output(
             silver_rules_path=str(silver_path), gold_rules_path=str(gold_path),
-            plan=plan.model_dump(),
+            plan=plan.model_dump(), fallback_used=fallback_used,
         ).complete()
 
         return {
@@ -122,6 +145,7 @@ def run(
             "silver_rules_path": str(silver_path),
             "gold_rules_path": str(gold_path),
             "plan": plan.model_dump(),
+            "fallback_used": fallback_used,
             "run_id": run_id,
         }
 

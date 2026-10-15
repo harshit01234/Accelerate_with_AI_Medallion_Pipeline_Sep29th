@@ -16,6 +16,9 @@ STTM_DIR = DATA_DIR / "sttm"
 BRONZE_DIR = DATA_DIR / "bronze_layer"
 SILVER_DIR = DATA_DIR / "silver_layer"
 GOLD_DIR = DATA_DIR / "gold_layer"
+PENDING_DIR = DATA_DIR / "pending"
+PENDING_BRONZE_DIR = PENDING_DIR / "bronze"
+PENDING_SILVER_DIR = PENDING_DIR / "silver"
 REPORTS_DIR = BASE_DIR / "reports"
 AUDIT_DIR = BASE_DIR / "audit_logs"
 CHROMA_DIR = BASE_DIR / ".chroma"
@@ -57,6 +60,9 @@ for directory in (
     BRONZE_DIR,
     SILVER_DIR,
     GOLD_DIR,
+    PENDING_DIR,
+    PENDING_BRONZE_DIR,
+    PENDING_SILVER_DIR,
     REPORTS_DIR,
     AUDIT_DIR,
     CHROMA_DIR,

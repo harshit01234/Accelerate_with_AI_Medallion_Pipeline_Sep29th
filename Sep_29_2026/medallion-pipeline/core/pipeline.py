@@ -12,7 +12,15 @@ import pandas as pd
 from pandas.api.types import is_numeric_dtype
 
 from core.audit import AuditLogger
-from core.config import BRONZE_DIR, GOLD_DIR, LANDING_DIR, SILVER_DIR, STTM_DIR
+from core.config import (
+    BRONZE_DIR,
+    GOLD_DIR,
+    LANDING_DIR,
+    PENDING_BRONZE_DIR,
+    PENDING_SILVER_DIR,
+    SILVER_DIR,
+    STTM_DIR,
+)
 from core.state import PipelineState
 
 
@@ -228,6 +236,23 @@ def _validate_stage_path(path: str | Path, layer_directory: Path) -> Path:
     return resolved_path
 
 
+def _validate_stage_path_any(path: str | Path, allowed_directories: list[Path]) -> Path:
+    resolved_path = Path(path).resolve(strict=True)
+    allowed_parents = {directory.resolve() for directory in allowed_directories}
+    if resolved_path.parent not in allowed_parents or resolved_path.suffix != ".parquet":
+        allowed = ", ".join(directory.name for directory in allowed_directories)
+        raise ValueError(f"Choose a Parquet artifact directly from one of: {allowed}.")
+    return resolved_path
+
+
+def _promote_pending_artifact(path: Path, target_directory: Path) -> Path:
+    if path.parent == target_directory.resolve():
+        return path
+    target_path = target_directory / path.name
+    path.replace(target_path)
+    return target_path
+
+
 def _execute_phase(phase, run_id, frame, transform, use_llm, task):
     def verify(output):
         if not isinstance(output, pd.DataFrame) or not output.columns.is_unique:
@@ -254,7 +279,7 @@ def create_bronze_stage(source_file: str | Path, use_llm: bool = False) -> dict[
 
     run_id = uuid.uuid4().hex[:10]
     audit = AuditLogger(run_id)
-    output_path = BRONZE_DIR / f"{source_path.stem}_{run_id}.parquet"
+    output_path = PENDING_BRONZE_DIR / f"{source_path.stem}_{run_id}.parquet"
     audit.log("bronze", "stage_started", source_file=source_path.name)
 
     try:
@@ -275,7 +300,7 @@ def create_bronze_stage(source_file: str | Path, use_llm: bool = False) -> dict[
         )
         _write_stage_output(bronze_frame, output_path)
         audit.log(
-            "bronze", "stage_completed", output_path=str(output_path),
+            "bronze", "stage_completed", output_path=str(output_path), pending_approval=True,
             rows=len(raw_frame), columns=len(raw_frame.columns),
         )
         audit.log("bronze", "approval_requested")
@@ -296,10 +321,11 @@ def approve_bronze_and_create_silver(
     use_llm: bool = False,
     silver_rules_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    bronze_file = _validate_stage_path(bronze_path, BRONZE_DIR)
+    bronze_file = _validate_stage_path_any(bronze_path, [PENDING_BRONZE_DIR, BRONZE_DIR])
     source_path = Path(source_file).resolve(strict=True)
     audit = AuditLogger(run_id)
     audit.log("bronze", "approval_granted", approved_by=approved_by)
+    bronze_file = _promote_pending_artifact(bronze_file, BRONZE_DIR.resolve())
     audit.log("silver", "stage_started", bronze_path=str(bronze_file))
 
     try:
@@ -310,11 +336,11 @@ def approve_bronze_and_create_silver(
             lambda: clean_silver(bronze_frame, silver_rules), use_llm,
             "Apply the configured Silver normalization, type conversion and deduplication rules.",
         )
-        silver_path = SILVER_DIR / bronze_file.name
+        silver_path = PENDING_SILVER_DIR / bronze_file.name
         _write_stage_output(silver_frame, silver_path)
         audit.log(
             "silver", "stage_completed", output_path=str(silver_path),
-            metrics=metrics,
+            metrics=metrics, pending_approval=True,
         )
         audit.log("silver", "approval_requested")
         state = PipelineState(
@@ -351,7 +377,7 @@ def approve_silver_and_create_gold(
     use_llm: bool = False,
     gold_rules_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    silver_file = _validate_stage_path(silver_path, SILVER_DIR)
+    silver_file = _validate_stage_path_any(silver_path, [PENDING_SILVER_DIR, SILVER_DIR])
     source_path = Path(source_file).resolve(strict=True)
     audit = AuditLogger(run_id)
     audit.log("silver", "approval_granted", approved_by=approved_by)
@@ -377,6 +403,7 @@ def approve_silver_and_create_gold(
         ).reset_index(drop=True)
         gold_path = GOLD_DIR / silver_file.name
         _write_stage_output(gold_frame, gold_path)
+        silver_file = _promote_pending_artifact(silver_file, SILVER_DIR.resolve())
         result_metrics = {
             "gold_input_rows": len(gold_input),
             "gold_rows": len(gold_frame),

@@ -1,4 +1,26 @@
+# Secrets and environment
 .env
-.env.*
-l.env.example
+.env.local
 .venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime-generated data (layer outputs, pending, profiles, traces)
+data/bronze_layer/
+data/silver_layer/
+data/gold_layer/
+data/pending/
+data/profiles/
+data/traces/
+data/sttm/silver_rules_*.json
+data/sttm/gold_rules_*.json
+
+# Audit logs and reports
+audit_logs/
+reports/
+
+# ChromaDB persistent storage
+.chroma/

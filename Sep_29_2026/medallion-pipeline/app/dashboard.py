@@ -6,11 +6,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from agents import profiler, sttm
 from core.config import AUDIT_DIR, BRONZE_DIR, DATA_DIR, GOLD_DIR, GROQ_API_KEY, GROQ_MODEL, LANDING_DIR, SILVER_DIR
 from core.pipeline import (
     approve_bronze_and_create_silver,
     approve_silver_and_create_gold,
-    clean_silver,
     create_bronze_stage,
     load_rules,
     run_concurrently,
@@ -19,6 +19,7 @@ from core.pipeline import (
 
 APP_TITLE = "Medallion Pipeline"
 NO_DATE_FILTER = "No date filter"
+ASK_DATA_VIEW = "Ask the data"
 
 st.set_page_config(page_title=APP_TITLE, page_icon="◈", layout="wide")
 
@@ -49,6 +50,10 @@ LAYERS = {
     "Bronze": BRONZE_DIR,
     "Silver": SILVER_DIR,
     "Gold": GOLD_DIR,
+}
+PENDING_LAYERS = {
+    "Pending Bronze": DATA_DIR / "pending" / "bronze",
+    "Pending Silver": DATA_DIR / "pending" / "silver",
 }
 TRACE_DIR = DATA_DIR / "traces"
 
@@ -102,7 +107,7 @@ if (
     st.sidebar.success(f"Added {saved_path.name} to Landing")
 
 view = st.sidebar.radio(
-    "View", ["Overview", "Run pipeline", "Ask the data", "Data", "Rules", "Traces", "Audit"],
+    "View", ["Overview", "Run pipeline", ASK_DATA_VIEW, "Data", "Rules", "Traces", "Audit"],
     label_visibility="collapsed",
 )
 
@@ -114,6 +119,7 @@ st.markdown(
 )
 
 counts = {name: len(layer_files(path)) for name, path in LAYERS.items()}
+pending_counts = {name: len(layer_files(path)) for name, path in PENDING_LAYERS.items()}
 trace_paths = sorted(TRACE_DIR.glob("trace_*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
 traces = [(path, load_trace(path)) for path in trace_paths]
 
@@ -138,6 +144,11 @@ if view == "Overview":
             else:
                 st.caption("No files yet")
 
+    st.caption(
+        f"Pending approvals: {pending_counts['Pending Bronze']} Bronze preview file(s), "
+        f"{pending_counts['Pending Silver']} Silver preview file(s)."
+    )
+
     st.info(
         "Select Run pipeline to process all Landing CSVs together, with approval gates "
         "before Silver and Gold."
@@ -150,7 +161,7 @@ elif view == "Run pipeline":
         st.info("Add a CSV with the sidebar uploader before starting a run.")
     else:
         active_batch = st.session_state.get("approval_pipeline_batch")
-        if not active_batch or active_batch["stage"] == "completed":
+        if not active_batch or active_batch["stage"] in {"completed", "rejected"}:
             execution_mode = st.radio(
                 "Execution mode", ["Groq Supervisor", "Deterministic"], horizontal=True
             )
@@ -159,6 +170,20 @@ elif view == "Run pipeline":
                 st.caption(f"Model: {GROQ_MODEL}. Schema and task settings are sent to Groq; data rows stay local.")
                 if not GROQ_API_KEY.strip():
                     st.warning("GROQ_API_KEY is missing. Add it to the project .env and restart Streamlit.")
+
+            business_intent = st.text_area(
+                "Business intent",
+                placeholder="Example: Which product categories drove the highest net sales this quarter?",
+                help="Required when STTM rule generation is enabled.",
+            )
+            enable_sttm = st.toggle(
+                "Generate STTM rules from intent",
+                value=True,
+                help="Uses the profiler + STTM agents in the dashboard flow before approvals.",
+            )
+            if enable_sttm and not business_intent.strip():
+                st.caption("Add business intent to generate run-specific Silver/Gold rules.")
+
             selected_source_files = st.multiselect(
                 "Landing CSVs to process",
                 source_files,
@@ -172,32 +197,65 @@ elif view == "Run pipeline":
             if st.button(
                 "Create Bronze for selected files",
                 type="primary",
-                disabled=not selected_source_files or (use_llm and not GROQ_API_KEY.strip()),
+                disabled=(
+                    not selected_source_files
+                    or (use_llm and not GROQ_API_KEY.strip())
+                    or (enable_sttm and not business_intent.strip())
+                ),
             ):
                 try:
+                    def prepare_run(source_file: Path) -> dict:
+                        bronze_result = create_bronze_stage(source_file, use_llm=use_llm)
+                        run_state = bronze_result["state"].model_dump()
+                        run_payload = {
+                            "source_file": str(source_file),
+                            "state": run_state,
+                            "metrics": bronze_result["metrics"],
+                            "business_intent": business_intent.strip(),
+                            "sttm_enabled": enable_sttm,
+                            "silver_rules": None,
+                            "gold_rules": None,
+                            "sttm_plan": None,
+                            "sttm_fallback": False,
+                        }
+                        if enable_sttm:
+                            profile_result = profiler.run(
+                                source_file,
+                                business_intent.strip(),
+                                run_id=run_state["run_id"],
+                            )
+                            sttm_result = sttm.run(
+                                profile_result["profile"],
+                                business_intent.strip(),
+                                run_id=run_state["run_id"],
+                            )
+                            run_payload["state"]["profile_path"] = profile_result["profile_path"]
+                            run_payload["state"]["sttm_silver_path"] = sttm_result["silver_rules_path"]
+                            run_payload["state"]["sttm_gold_path"] = sttm_result["gold_rules_path"]
+                            run_payload["silver_rules"] = sttm_result["silver_rules"]
+                            run_payload["gold_rules"] = sttm_result["gold_rules"]
+                            run_payload["sttm_plan"] = sttm_result["plan"]
+                            run_payload["sttm_fallback"] = sttm_result["fallback_used"]
+                        return run_payload
+
                     results = run_concurrently(
                         selected_source_files,
-                        lambda source: create_bronze_stage(source, use_llm=use_llm),
+                        prepare_run,
                         max_workers=2 if use_llm else 4,
                     )
                     st.session_state["approval_pipeline_batch"] = {
                         "stage": "bronze_approval",
                         "use_llm": use_llm,
-                        "runs": [
-                            {
-                                "source_file": str(source_file),
-                                "state": result["state"].model_dump(),
-                                "metrics": result["metrics"],
-                            }
-                            for source_file, result in zip(selected_source_files, results)
-                        ],
+                        "sttm_enabled": enable_sttm,
+                        "business_intent": business_intent.strip(),
+                        "runs": results,
                     }
                     st.rerun()
                 except Exception as error:
                     st.error(f"Could not create the Bronze batch: {error}")
 
         active_batch = st.session_state.get("approval_pipeline_batch")
-        if active_batch and active_batch["stage"] != "completed":
+        if active_batch and active_batch["stage"] not in {"completed", "rejected"}:
             runs = active_batch["runs"]
             st.caption(
                 f"{len(runs)} file(s) in this batch · One approval advances the batch to the next layer."
@@ -206,6 +264,15 @@ elif view == "Run pipeline":
             if active_batch["stage"] == "bronze_approval":
                 st.subheader("Bronze review")
                 st.caption("Raw source values are preserved; review each snapshot before Silver cleaning.")
+                fallback_files = [
+                    Path(run["source_file"]).name for run in runs
+                    if run.get("sttm_fallback")
+                ]
+                if fallback_files:
+                    st.warning(
+                        "STTM structured output failed for "
+                        f"{', '.join(fallback_files)}. Repository default mapping rules are shown."
+                    )
                 bronze_rows = []
                 for run in runs:
                     state = run["state"]
@@ -226,13 +293,24 @@ elif view == "Run pipeline":
                             hide_index=True,
                         )
                 st.dataframe(pd.DataFrame(bronze_rows), use_container_width=True, hide_index=True)
+                if active_batch.get("sttm_enabled"):
+                    with st.expander("Generated STTM plans", expanded=False):
+                        for run in runs:
+                            st.markdown(f"**{Path(run['source_file']).name}**")
+                            st.json(run.get("sttm_plan") or {"note": "No STTM plan for this file."})
                 approver = st.text_input(
                     "Bronze batch approver", value="", placeholder="Name or reviewer ID",
                     key=f"bronze_approver_{runs[0]['state']['run_id']}",
                 )
+                review_note = st.text_area(
+                    "Bronze review note",
+                    placeholder="Optional note for revision or rejection.",
+                    key=f"bronze_review_note_{runs[0]['state']['run_id']}",
+                )
                 if not approver.strip():
                     st.caption("Enter an approver name to enable approval.")
-                if st.button(
+                action_columns = st.columns(3)
+                if action_columns[0].button(
                     f"Approve Bronze and create Silver for {len(runs)} file(s)",
                     type="primary",
                     disabled=not approver.strip(),
@@ -246,6 +324,7 @@ elif view == "Run pipeline":
                                 run["source_file"],
                                 approved_by=approver.strip(),
                                 use_llm=active_batch.get("use_llm", False),
+                                silver_rules_override=run.get("silver_rules"),
                             ),
                             max_workers=2 if active_batch.get("use_llm") else 4,
                         )
@@ -257,18 +336,50 @@ elif view == "Run pipeline":
                         st.rerun()
                     except Exception as error:
                         st.error(f"Could not create the Silver batch: {error}")
+                if action_columns[1].button("Revise Bronze batch"):
+                    if not review_note.strip():
+                        st.warning("Add a revision note before requesting revisions.")
+                    else:
+                        st.session_state["approval_pipeline_batch"] = {
+                            "stage": "rejected",
+                            "reason": f"Bronze revision requested: {review_note.strip()}",
+                            "runs": runs,
+                        }
+                        st.rerun()
+                if action_columns[2].button("Reject Bronze batch"):
+                    st.session_state["approval_pipeline_batch"] = {
+                        "stage": "rejected",
+                        "reason": (
+                            review_note.strip()
+                            or "Bronze batch rejected by reviewer."
+                        ),
+                        "runs": runs,
+                    }
+                    st.rerun()
 
             elif active_batch["stage"] == "silver_approval":
-                silver_rules, gold_rules = load_rules()
                 st.subheader("Silver review")
                 st.caption("Review each cleaned, deduplicated file and its Gold mapping before approving the batch.")
-                with st.expander("Silver cleaning rules", expanded=False):
-                    st.json(silver_rules)
                 gold_configs = {}
+                silver_rules_snapshots = []
                 for run in runs:
                     state = run["state"]
                     silver_path = Path(state["silver_output_paths"][0])
+                    if not silver_path.is_file():
+                        promoted_path = SILVER_DIR / silver_path.name
+                        if promoted_path.is_file():
+                            silver_path = promoted_path
+                            state["silver_output_paths"] = [str(promoted_path)]
+                        else:
+                            st.error(
+                                f"Silver preview is missing for {Path(run['source_file']).name}. "
+                                "Restart this batch to regenerate its preview."
+                            )
+                            st.stop()
                     silver_frame = pd.read_parquet(silver_path)
+                    silver_rules = run.get("silver_rules") or load_rules()[0]
+                    gold_rules = run.get("gold_rules") or load_rules()[1]
+                    silver_rules_snapshots.append((Path(run["source_file"]).name, silver_rules))
                     numeric_columns = [
                         column for column in silver_frame.columns
                         if pd.api.types.is_numeric_dtype(silver_frame[column])
@@ -313,11 +424,12 @@ elif view == "Run pipeline":
                             help="Leave empty to produce record counts only.",
                             key=f"gold_measures_{state['run_id']}",
                         )
+                        default_aggregation = gold_rules.get("default_aggregation", "sum")
+                        if default_aggregation not in gold_rules["supported_aggregations"]:
+                            default_aggregation = gold_rules["supported_aggregations"][0]
                         aggregation = st.selectbox(
                             "Aggregation", gold_rules["supported_aggregations"],
-                            index=gold_rules["supported_aggregations"].index(
-                                gold_rules["default_aggregation"]
-                            ),
+                            index=gold_rules["supported_aggregations"].index(default_aggregation),
                             key=f"gold_aggregation_{state['run_id']}",
                         )
                         selected_date_column = st.selectbox(
@@ -356,13 +468,24 @@ elif view == "Run pipeline":
                             "quarter": selected_quarter,
                         }
 
+                with st.expander("Silver cleaning rules", expanded=False):
+                    for file_name, rules in silver_rules_snapshots:
+                        st.markdown(f"**{file_name}**")
+                        st.json(rules)
+
                 approver = st.text_input(
                     "Silver batch approver", value="", placeholder="Name or reviewer ID",
                     key=f"silver_approver_{runs[0]['state']['run_id']}",
                 )
+                review_note = st.text_area(
+                    "Silver review note",
+                    placeholder="Optional note for revision or rejection.",
+                    key=f"silver_review_note_{runs[0]['state']['run_id']}",
+                )
                 if not approver.strip():
                     st.caption("Enter an approver name to enable approval.")
-                if st.button(
+                action_columns = st.columns(3)
+                if action_columns[0].button(
                     f"Approve Silver and create Gold for {len(runs)} file(s)",
                     type="primary",
                     disabled=not approver.strip(),
@@ -377,6 +500,7 @@ elif view == "Run pipeline":
                                 **gold_configs[run["state"]["run_id"]],
                                 approved_by=approver.strip(),
                                 use_llm=active_batch.get("use_llm", False),
+                                gold_rules_override=run.get("gold_rules"),
                             ),
                             max_workers=2 if active_batch.get("use_llm") else 4,
                         )
@@ -388,6 +512,65 @@ elif view == "Run pipeline":
                         st.rerun()
                     except Exception as error:
                         st.error(f"Could not create the Gold batch: {error}")
+                if action_columns[1].button("Revise Silver batch"):
+                    if not review_note.strip():
+                        st.warning("Add a revision note before requesting revisions.")
+                    else:
+                        try:
+                            revised_runs = []
+                            for run in runs:
+                                if not run.get("sttm_enabled"):
+                                    revised_runs.append(run)
+                                    continue
+                                revised_intent = (
+                                    f"{run.get('business_intent', active_batch.get('business_intent', ''))}\n"
+                                    f"Revision request: {review_note.strip()}"
+                                ).strip()
+                                profile_result = profiler.run(
+                                    run["source_file"],
+                                    revised_intent,
+                                    run_id=run["state"]["run_id"],
+                                )
+                                sttm_result = sttm.run(
+                                    profile_result["profile"],
+                                    revised_intent,
+                                    run_id=run["state"]["run_id"],
+                                )
+                                silver_result = approve_bronze_and_create_silver(
+                                    run["state"]["run_id"],
+                                    run["state"]["bronze_output_paths"][0],
+                                    run["source_file"],
+                                    approved_by=approver.strip() or "dashboard_reviewer",
+                                    use_llm=active_batch.get("use_llm", False),
+                                    silver_rules_override=sttm_result["silver_rules"],
+                                )
+                                run["business_intent"] = revised_intent
+                                run["state"].update(silver_result["state"].model_dump())
+                                run["state"]["profile_path"] = profile_result["profile_path"]
+                                run["state"]["sttm_silver_path"] = sttm_result["silver_rules_path"]
+                                run["state"]["sttm_gold_path"] = sttm_result["gold_rules_path"]
+                                run["metrics"].update(silver_result["metrics"])
+                                run["silver_rules"] = sttm_result["silver_rules"]
+                                run["gold_rules"] = sttm_result["gold_rules"]
+                                run["sttm_plan"] = sttm_result["plan"]
+                                run["sttm_fallback"] = sttm_result["fallback_used"]
+                                revised_runs.append(run)
+                            active_batch["runs"] = revised_runs
+                            st.session_state["approval_pipeline_batch"] = active_batch
+                            st.success("Silver previews regenerated with revised STTM guidance.")
+                            st.rerun()
+                        except Exception as error:
+                            st.error(f"Could not revise the Silver batch: {error}")
+                if action_columns[2].button("Reject Silver batch"):
+                    st.session_state["approval_pipeline_batch"] = {
+                        "stage": "rejected",
+                        "reason": (
+                            review_note.strip()
+                            or "Silver batch rejected by reviewer."
+                        ),
+                        "runs": runs,
+                    }
+                    st.rerun()
 
         active_batch = st.session_state.get("approval_pipeline_batch")
         if active_batch and active_batch["stage"] == "completed":
@@ -428,11 +611,16 @@ elif view == "Run pipeline":
             if st.button("Start another run"):
                 del st.session_state["approval_pipeline_batch"]
                 st.rerun()
+        elif active_batch and active_batch["stage"] == "rejected":
+            st.warning(active_batch.get("reason", "This batch was rejected."))
+            if st.button("Start a new batch"):
+                del st.session_state["approval_pipeline_batch"]
+                st.rerun()
 
-elif view == "Ask the data":
+elif view == ASK_DATA_VIEW:
     from agents.chat import RUN_ID_SUFFIX, answer, load_tables
 
-    st.subheader("Ask the data")
+    st.subheader(ASK_DATA_VIEW)
     st.caption(
         "The model writes and runs read-only SQL over the Silver tables you select, then explains "
         "the result. It sees column names, a few sample values per text column, and up to 50 "
